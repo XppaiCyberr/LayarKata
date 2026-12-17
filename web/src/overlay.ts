@@ -1,47 +1,49 @@
 import "./overlay.css";
-import { connect, type CaptionEvent } from "./ws";
+import { connect, type CaptionEvent, type OverlayStyle } from "./ws";
 
 /**
- * URL params (all optional):
- *   style=pop      pop | karaoke | pill | typewriter
- *   accent=facc15  active-word highlight color (hex without #)
- *   speed=normal   fast | normal | smooth (word-by-word reveal pacing)
- *   size=44        base font size at 1920x1080 (scales responsively)
- *   font=Inter     font family
- *   weight=700
- *   color=ffffff   text color (hex without #)
- *   draft=ffffff99 color of unconfirmed words
- *   bg=0.55        background opacity (0 = none)
- *   bgcolor=000000
- *   stroke=0       outline width in px
- *   lines=2        max visible lines
- *   hold=6         seconds before captions fade out after speech stops (0 = never)
- *   width=80       box width in % of the source
- *   margin=48      base edge margin (scales responsively)
- *   pos=bottom     bottom | top
- *   align=center   left | center | right
- *   partial=1      show live draft words (0 = only finished lines)
- *   upper=0        UPPERCASE text
- *   ws=ws://...    connect to a different server
- *   preview=1      loop a live word-by-word Indonesian demo when idle (panel preview only)
+ * Live-synced OBS Browser Source overlay.
+ *
+ * Styles automatically sync in real time from the Studio Panel over WebSocket
+ * (set http://127.0.0.1:7777/overlay/ once in OBS and never re-paste!).
+ * Any URL query param explicitly provided still overrides the synced value.
  */
 const q = new URLSearchParams(location.search);
-const num = (k: string, d: number) => (q.has(k) && !Number.isNaN(Number(q.get(k))) ? Number(q.get(k)) : d);
+const numParam = (k: string, d: number) => (q.has(k) && !Number.isNaN(Number(q.get(k))) ? Number(q.get(k)) : d);
 const hex = (v: string) => (v.startsWith("#") || v.startsWith("rgb") ? v : `#${v}`);
 
 const root = document.documentElement.style;
 const box = document.getElementById("captions")!;
 const linesEl = document.getElementById("lines")!;
 
-const styleName = (["pop", "karaoke", "pill", "typewriter"] as const).includes(
-  (q.get("style") ?? "pop") as "pop" | "karaoke" | "pill" | "typewriter",
-)
-  ? q.get("style") ?? "pop"
-  : "pop";
-box.classList.add(`style-${styleName}`);
+const isPreview = q.get("preview") === "1";
 
-const speedParam = q.get("speed") ?? "normal";
-const BASE_STAGGER_MS = speedParam === "fast" ? 35 : speedParam === "smooth" ? 105 : 65;
+const DEFAULT_STYLE: OverlayStyle = {
+  style: "pop",
+  accent: "#facc15",
+  speed: "normal",
+  size: 44,
+  font: "",
+  weight: "700",
+  color: "#ffffff",
+  bgcolor: "#000000",
+  bg: 0.55,
+  stroke: 0,
+  lines: 2,
+  hold: 6,
+  width: 80,
+  margin: 48,
+  pos: "bottom",
+  align: "center",
+  partial: true,
+  upper: false,
+};
+
+let activeStyle: OverlayStyle = { ...DEFAULT_STYLE };
+let maxLines = 2;
+let holdMs = 6000;
+let showPartial = true;
+let baseStaggerMs = 65;
 
 function contrastInk(colorHex: string): string {
   const c = colorHex.replace("#", "");
@@ -51,33 +53,79 @@ function contrastInk(colorHex: string): string {
   return lum > 0.56 ? "#0a0c10" : "#ffffff";
 }
 
-if (q.has("size")) root.setProperty("--size-num", String(num("size", 44)));
-if (q.has("margin")) root.setProperty("--margin-num", String(num("margin", 48)));
-if (q.has("font")) root.setProperty("--font", `${q.get("font")}, sans-serif`);
-if (q.has("weight")) root.setProperty("--weight", q.get("weight")!);
-if (q.has("color")) root.setProperty("--color", hex(q.get("color")!));
-if (q.has("draft")) root.setProperty("--draft", hex(q.get("draft")!));
-if (q.has("accent")) {
-  const acc = hex(q.get("accent")!);
-  root.setProperty("--accent", acc);
-  root.setProperty("--accent-ink", contrastInk(acc));
-}
-if (q.has("stroke")) root.setProperty("--stroke", `${num("stroke", 0)}px`);
-if (q.has("lines")) root.setProperty("--lines", String(num("lines", 2)));
-if (q.has("width")) root.setProperty("--width", `${num("width", 80)}%`);
-if (q.has("align")) root.setProperty("--align", q.get("align")!);
-if (q.has("bg") || q.has("bgcolor")) {
-  const c = (q.get("bgcolor") ?? "000000").replace("#", "");
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16) || 0);
-  root.setProperty("--bg", `rgba(${r}, ${g}, ${b}, ${num("bg", 0.55)})`);
-}
-if (q.get("pos") === "top") box.classList.add("top");
-if (q.get("upper") === "1") box.classList.add("upper");
+function applyStyle(serverStyle?: Partial<OverlayStyle>): void {
+  const merged: OverlayStyle = { ...DEFAULT_STYLE, ...activeStyle, ...(serverStyle ?? {}) };
+  // URL params act as explicit per-source overrides if present.
+  const styleName = (q.get("style") ?? merged.style) as OverlayStyle["style"];
+  const validStyle = (["pop", "karaoke", "pill", "typewriter"] as const).includes(styleName) ? styleName : "pop";
+  const speed = (q.get("speed") ?? merged.speed) as OverlayStyle["speed"];
+  const size = numParam("size", Number(merged.size) || 44);
+  const margin = numParam("margin", Number(merged.margin) || 48);
+  const font = q.has("font") ? q.get("font")! : merged.font ?? "";
+  const weight = q.get("weight") ?? String(merged.weight || "700");
+  const color = hex(q.get("color") ?? merged.color ?? "#ffffff");
+  const accent = hex(q.get("accent") ?? merged.accent ?? "#facc15");
+  const bgcolor = (q.get("bgcolor") ?? merged.bgcolor ?? "#000000").replace("#", "");
+  const bgAlpha = numParam("bg", Number(merged.bg ?? 0.55));
+  const stroke = numParam("stroke", Number(merged.stroke ?? 0));
+  const lines = Math.max(1, numParam("lines", Number(merged.lines) || 2));
+  const hold = Math.max(0, numParam("hold", Number(merged.hold ?? 6)));
+  const width = numParam("width", Number(merged.width) || 80);
+  const pos = (q.get("pos") ?? merged.pos) === "top" ? "top" : "bottom";
+  const align = (q.get("align") ?? merged.align ?? "center") as OverlayStyle["align"];
+  const partial = q.has("partial") ? q.get("partial") !== "0" : merged.partial !== false;
+  const upper = q.has("upper") ? q.get("upper") === "1" : Boolean(merged.upper);
 
-const maxLines = Math.max(1, num("lines", 2));
-const holdMs = num("hold", 6) * 1000;
-const showPartial = q.get("partial") !== "0";
-const isPreview = q.get("preview") === "1";
+  activeStyle = {
+    style: validStyle,
+    accent,
+    speed,
+    size,
+    font,
+    weight,
+    color,
+    bgcolor: `#${bgcolor}`,
+    bg: bgAlpha,
+    stroke,
+    lines,
+    hold,
+    width,
+    margin,
+    pos,
+    align,
+    partial,
+    upper,
+  };
+
+  box.classList.remove("style-pop", "style-karaoke", "style-pill", "style-typewriter");
+  box.classList.add(`style-${validStyle}`);
+  box.classList.toggle("top", pos === "top");
+  box.classList.toggle("upper", upper);
+
+  root.setProperty("--size-num", String(size));
+  root.setProperty("--margin-num", String(margin));
+  root.setProperty("--font", font ? `${font}, "Segoe UI", sans-serif` : `"Segoe UI", "Inter", "Noto Sans", sans-serif`);
+  root.setProperty("--weight", weight);
+  root.setProperty("--color", color);
+  if (q.has("draft")) root.setProperty("--draft", hex(q.get("draft")!));
+  root.setProperty("--accent", accent);
+  root.setProperty("--accent-ink", contrastInk(accent));
+  root.setProperty("--stroke", `${stroke}px`);
+  root.setProperty("--lines", String(lines));
+  root.setProperty("--width", `${width}%`);
+  root.setProperty("--align", align);
+
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(bgcolor.slice(i, i + 2), 16) || 0);
+  root.setProperty("--bg", `rgba(${r}, ${g}, ${b}, ${bgAlpha})`);
+
+  maxLines = lines;
+  holdMs = hold * 1000;
+  showPartial = partial;
+  baseStaggerMs = speed === "fast" ? 35 : speed === "smooth" ? 105 : 65;
+
+  trimOldLines();
+  trimOverflow();
+}
 
 type Token = { text: string; draft: boolean };
 
@@ -143,8 +191,15 @@ function createLine(live: boolean): LineNode {
 }
 
 function trimOldLines(): void {
-  // Never keep more line nodes than maxLines so older sentences don't peek/clip above.
   while (lineNodes.length > maxLines) {
+    const old = lineNodes.shift()!;
+    if (old === liveLine) liveLine = null;
+    old.el.remove();
+  }
+}
+
+function trimOverflow(): void {
+  while (lineNodes.length > 1 && linesEl.scrollHeight > linesEl.clientHeight + 2) {
     const old = lineNodes.shift()!;
     if (old === liveLine) liveLine = null;
     old.el.remove();
@@ -157,14 +212,6 @@ function setActiveWord(node: LineNode, span: HTMLSpanElement | null): void {
   }
   if (span && node.spans.includes(span)) {
     span.classList.add("active");
-  }
-}
-
-function trimOverflow(): void {
-  while (lineNodes.length > 1 && linesEl.scrollHeight > linesEl.clientHeight + 2) {
-    const old = lineNodes.shift()!;
-    if (old === liveLine) liveLine = null;
-    old.el.remove();
   }
 }
 
@@ -192,20 +239,13 @@ function popLastWord(node: LineNode): void {
   s.remove();
 }
 
-/**
- * Reconcile a line against target tokens:
- * - Already-displayed words update in place without re-animating (zero flicker).
- * - Newly appended words reveal sequentially one-by-one with active highlight gliding across them.
- */
 function syncLineWords(node: LineNode, target: Token[], isFinal: boolean): void {
   clearRevealTimers();
 
-  // Trim trailing words if Whisper shortened the hypothesis.
   while (node.spans.length > target.length) {
     popLastWord(node);
   }
 
-  // Update existing words in place.
   const existing = node.spans.length;
   for (let i = 0; i < existing; i++) {
     const span = node.spans[i];
@@ -223,11 +263,10 @@ function syncLineWords(node: LineNode, target: Token[], isFinal: boolean): void 
     node.tokens[i] = tok;
   }
 
-  // Reveal newly arrived words one-by-one.
   const added = target.slice(existing);
   if (added.length > 0) {
     const maxBudget = isFinal && existing === 0 ? 700 : 260;
-    const stepMs = Math.min(BASE_STAGGER_MS, Math.max(20, Math.floor(maxBudget / added.length)));
+    const stepMs = Math.min(baseStaggerMs, Math.max(20, Math.floor(maxBudget / added.length)));
 
     added.forEach((tok, idx) => {
       const reveal = () => {
@@ -282,9 +321,9 @@ function startDemo(): void {
   clearAllLines();
   box.classList.remove("hidden");
 
-  const wordGap = Math.max(150, BASE_STAGGER_MS * 3.6);
   const runCycle = () => {
     if (!demoActive) return;
+    const wordGap = Math.max(150, baseStaggerMs * 3.6);
     clearAllLines();
     let t = 180;
     DEMO_LINES.forEach((sentence, lineIdx) => {
@@ -322,6 +361,12 @@ function startDemo(): void {
 // ---------------------------------------------------------------- events
 function onEvent(e: CaptionEvent): void {
   switch (e.type) {
+    case "hello":
+      if (e.overlay) applyStyle(e.overlay);
+      break;
+    case "style":
+      applyStyle(e.overlay);
+      break;
     case "partial": {
       if (!showPartial) return;
       const tokens = [...tokenize(e.stable, false), ...tokenize(e.unstable, true)];
@@ -366,6 +411,7 @@ function onEvent(e: CaptionEvent): void {
   }
 }
 
+applyStyle();
 box.classList.add("hidden");
 if (isPreview) startDemo();
 connect(onEvent, undefined, q.get("ws") ?? undefined);

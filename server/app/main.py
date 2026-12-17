@@ -1,6 +1,7 @@
-"""FastAPI server: WebSocket caption feed + control API + static overlay/panel pages.
+"""FastAPI server: WebSocket caption feed + live overlay sync + control API + static UI.
 
   uv run python -m app
+  uv run python -m app --tray --open
 """
 
 from __future__ import annotations
@@ -9,15 +10,17 @@ import asyncio
 import json
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any
 
 from fastapi import Body, FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .audio import list_input_devices
 from .config import ROOT, Config
 from .engine import Engine
+from .models import cuda_available, list_models
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("caption.server")
@@ -70,12 +73,17 @@ async def ws_endpoint(ws: WebSocket) -> None:
     try:
         await ws.send_text(
             json.dumps(
-                {"type": "hello", "status": engine.status(), "recent": list(engine.recent)[-10:]},
+                {
+                    "type": "hello",
+                    "status": engine.status(),
+                    "overlay": cfg["overlay"],
+                    "recent": list(engine.recent)[-20:],
+                },
                 ensure_ascii=False,
             )
         )
         while True:
-            await ws.receive_text()  # we don't expect messages; just keep the socket open
+            await ws.receive_text()
     except WebSocketDisconnect:
         pass
     finally:
@@ -95,6 +103,11 @@ def api_devices() -> list[dict]:
     ]
 
 
+@app.get("/api/models")
+def api_models() -> dict:
+    return {"cuda": cuda_available(), "models": list_models()}
+
+
 @app.get("/api/config")
 def api_get_config() -> dict:
     return cfg.data
@@ -103,9 +116,24 @@ def api_get_config() -> dict:
 @app.post("/api/config")
 async def api_set_config(patch: dict[str, Any] = Body(...)) -> dict:
     cfg.update(patch)
+    if "overlay" in patch:
+        await _broadcast({"type": "style", "overlay": cfg["overlay"]})
     if RESTART_KEYS & patch.keys() and engine.state in ("running", "loading", "error"):
         await asyncio.to_thread(engine.restart)
     return cfg.data
+
+
+@app.get("/api/overlay")
+def api_get_overlay() -> dict:
+    return cfg["overlay"]
+
+
+@app.post("/api/overlay")
+async def api_set_overlay(style: dict[str, Any] = Body(...)) -> dict:
+    """Save overlay style and live-sync it to every connected OBS Browser Source."""
+    cfg.update({"overlay": style})
+    await _broadcast({"type": "style", "overlay": cfg["overlay"]})
+    return cfg["overlay"]
 
 
 @app.post("/api/start")
@@ -130,6 +158,23 @@ async def api_unload() -> dict:
 async def api_clear() -> dict:
     await _broadcast({"type": "clear"})
     return {"ok": True}
+
+
+@app.post("/api/transcript/clear")
+def api_clear_transcript() -> dict:
+    engine.clear_transcript()
+    return {"ok": True}
+
+
+@app.get("/api/transcript.srt")
+def api_export_srt() -> PlainTextResponse:
+    content = engine.export_srt()
+    fname = f"LayarKata_{datetime.now():%Y-%m-%d_%H%M%S}.srt"
+    return PlainTextResponse(
+        content,
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
 
 
 @app.post("/api/test")

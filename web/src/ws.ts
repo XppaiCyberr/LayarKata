@@ -3,11 +3,34 @@ export type EngineState = "stopped" | "loading" | "running" | "stopping" | "erro
 export type Status = {
   state: EngineState;
   error: string;
+  notice?: string;
   device: string;
+  compute_device?: string;
   model: string;
   model_loaded: boolean;
   level: number;
   proc_ms: number;
+};
+
+export type OverlayStyle = {
+  style: "pop" | "karaoke" | "pill" | "typewriter";
+  accent: string;
+  speed: "fast" | "normal" | "smooth";
+  size: number;
+  font: string;
+  weight: string;
+  color: string;
+  bgcolor: string;
+  bg: number;
+  stroke: number;
+  lines: number;
+  hold: number;
+  width: number;
+  margin: number;
+  pos: "bottom" | "top";
+  align: "left" | "center" | "right";
+  partial: boolean;
+  upper: boolean;
 };
 
 export type FinalEvent = {
@@ -31,8 +54,9 @@ export type CaptionEvent =
   | FinalEvent
   | PartialEvent
   | { type: "clear" }
+  | { type: "style"; overlay: Partial<OverlayStyle> }
   | ({ type: "status" } & Status)
-  | { type: "hello"; status: Status; recent: FinalEvent[] };
+  | { type: "hello"; status: Status; overlay?: Partial<OverlayStyle>; recent: FinalEvent[] };
 
 /** WebSocket that reconnects forever with backoff (the server may restart while OBS is open). */
 export function connect(

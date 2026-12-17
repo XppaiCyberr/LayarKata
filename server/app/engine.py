@@ -1,4 +1,4 @@
-"""Background engine: owns the model, the mic and the streaming transcriber thread."""
+"""Background engine: owns the model, the mic, the streaming transcriber thread, and SRT session log."""
 
 from __future__ import annotations
 
@@ -18,8 +18,17 @@ from .asr import Event, StreamingTranscriber, load_model
 from .audio import MicSource, resolve_device
 from .config import ROOT, Config
 from .filters import TextFilter
+from .models import cuda_available
 
 log = logging.getLogger("caption.engine")
+
+
+def _srt_ts(seconds: float) -> str:
+    ms = max(0, int(round(seconds * 1000)))
+    h, rem = divmod(ms, 3_600_000)
+    m, rem = divmod(rem, 60_000)
+    s, ms = divmod(rem, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
 class Engine:
@@ -28,9 +37,13 @@ class Engine:
         self._emit_cb = emit
         self.state = "stopped"  # stopped | loading | running | stopping | error
         self.error = ""
+        self.notice = ""
         self.device_label = ""
+        self.compute_device = cfg["asr"]["device"]
         self.last_proc_ms = 0
         self.recent: deque[Event] = deque(maxlen=50)
+        self._session_t0: float | None = None
+        self._srt_entries: list[tuple[float, float, str]] = []
         self._model = None
         self._model_key: tuple | None = None
         self._thread: threading.Thread | None = None
@@ -44,7 +57,9 @@ class Engine:
         return {
             "state": self.state,
             "error": self.error,
+            "notice": self.notice,
             "device": self.device_label,
+            "compute_device": self.compute_device,
             "model": self.cfg["asr"]["model"],
             "model_loaded": self._model is not None,
             "level": round(self._mic.level, 4) if self._mic else 0.0,
@@ -88,9 +103,21 @@ class Engine:
             gc.collect()
             self._emit_cb({"type": "status", **self.status()})
 
+    def export_srt(self) -> str:
+        lines: list[str] = []
+        for idx, (t0, t1, text) in enumerate(self._srt_entries, start=1):
+            lines.append(f"{idx}\n{_srt_ts(t0)} --> {_srt_ts(t1)}\n{text}\n")
+        return "\n".join(lines)
+
+    def clear_transcript(self) -> None:
+        self.recent.clear()
+        self._srt_entries.clear()
+        self._session_t0 = None
+
     def emit(self, event: Event) -> None:
         if event["type"] == "final":
             self.recent.append(event)
+            self._record_srt(event)
             self._write_transcript(event["text"])
         if "proc_ms" in event and event["proc_ms"]:
             self.last_proc_ms = event["proc_ms"]
@@ -100,6 +127,18 @@ class Engine:
     def _set_state(self, state: str, error: str = "") -> None:
         self.state, self.error = state, error
         self._emit_cb({"type": "status", **self.status()})
+
+    def _record_srt(self, event: Event) -> None:
+        now = time.monotonic()
+        if self._session_t0 is None:
+            self._session_t0 = now
+        dur = max(0.8, float(event.get("end", 0)) - float(event.get("start", 0)))
+        t1 = max(dur, now - self._session_t0)
+        t0 = max(0.0, t1 - dur)
+        if self._srt_entries and t0 < self._srt_entries[-1][1]:
+            t0 = self._srt_entries[-1][1] + 0.05
+            t1 = max(t1, t0 + 0.6)
+        self._srt_entries.append((t0, t1, event["text"]))
 
     def _write_transcript(self, text: str) -> None:
         tcfg = self.cfg["transcripts"]
@@ -113,7 +152,14 @@ class Engine:
             f.write(f"[{datetime.now():%H:%M:%S}] {text}\n")
 
     def _ensure_model(self):
-        a = self.cfg["asr"]
+        a = dict(self.cfg["asr"])
+        self.notice = ""
+        if a["device"] == "cuda" and not cuda_available():
+            log.warning("CUDA GPU not available; falling back to CPU (int8)")
+            a["device"] = "cpu"
+            a["compute_type"] = "int8"
+            self.notice = "No NVIDIA CUDA GPU detected — running on CPU (int8). Consider using the 'small' model."
+        self.compute_device = a["device"]
         key = (a["model"], a["device"], a["compute_type"])
         if self._model is None or self._model_key != key:
             self._model = None
@@ -121,7 +167,7 @@ class Engine:
             t0 = time.perf_counter()
             self._model = load_model(a)
             self._model_key = key
-            log.info("model %s loaded in %.1fs", a["model"], time.perf_counter() - t0)
+            log.info("model %s loaded on %s in %.1fs", a["model"], a["device"], time.perf_counter() - t0)
         return self._model
 
     def _run(self) -> None:

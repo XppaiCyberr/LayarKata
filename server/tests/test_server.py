@@ -35,10 +35,22 @@ def test_server_routes_and_websocket(monkeypatch):
         devs = client.get("/api/devices").json()
         assert isinstance(devs, list)
 
+        models = client.get("/api/models").json()
+        assert "cuda" in models and len(models["models"]) >= 4
+
         with client.websocket_connect("/ws") as ws:
             hello = ws.receive_json()
             assert hello["type"] == "hello"
             assert "status" in hello
+            assert "overlay" in hello
+
+            # Live overlay style sync broadcasts immediately to OBS clients
+            ov_res = client.post("/api/overlay", json={"style": "pill", "size": 52})
+            assert ov_res.status_code == 200
+            style_msg = ws.receive_json()
+            assert style_msg["type"] == "style"
+            assert style_msg["overlay"]["style"] == "pill"
+            assert style_msg["overlay"]["size"] == 52
 
             res = client.post("/api/test", json={"text": "Tes caption langsung"})
             assert res.status_code == 200
@@ -49,6 +61,17 @@ def test_server_routes_and_websocket(monkeypatch):
             client.post("/api/clear")
             clr = ws.receive_json()
             assert clr["type"] == "clear"
+
+        # Restore default overlay style after test
+        client.post("/api/overlay", json={"style": "pop", "size": 44})
+
+        # SRT export endpoint works cleanly
+        srv.engine.clear_transcript()
+        srv.engine.emit({"type": "final", "id": 1, "text": "Halo semua", "start": 0.0, "end": 1.5})
+        srt_res = client.get("/api/transcript.srt")
+        assert srt_res.status_code == 200
+        assert "Halo semua" in srt_res.text and "-->" in srt_res.text
+        srv.engine.clear_transcript()
 
 
 class _DummyMic:

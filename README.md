@@ -1,63 +1,47 @@
 # LayarKata
 
-Local real-time **Indonesian** speech-to-text caption overlay for **OBS Studio**, powered by **faster-whisper** (`large-v3-turbo` / Indonesian+English fine-tuned CT2 models on NVIDIA CUDA), Silero VAD, and responsive word-by-word animations.
+Local real-time **Indonesian** speech-to-text caption overlay for **OBS Studio**, powered by **faster-whisper** (`large-v3-turbo` / Indonesian+English fine-tuned CT2 models on NVIDIA CUDA, with automatic CPU fallback), Silero VAD, and responsive word-by-word animations.
 
 ## Features
 
-- **100% Local GPU ASR**: Runs `faster-whisper` (`int8_float16` on CUDA) with Silero VAD to skip silence and avoid GPU load when you're not speaking.
-- **Indonesian-first Tuning**: Forced Indonesian decoding (`language="id"`), custom vocabulary prompt, word replacements (`gw => gue`), and whole-line / `*`-wildcard hallucination filtering (e.g. drops *"Terima kasih telah menonton"* on silence while keeping *"Terima kasih buat donasinya!"*).
+- **One-Click Launch & System Tray**: Double-click `LayarKata.bat` — first-time setup runs automatically, then LayarKata lives quietly in your Windows System Tray (*Open Studio Panel*, *Start / Stop*, *Copy OBS URL*, *Open Transcripts*, *Quit*).
+- **Live-Synced OBS Styling**: Set `http://127.0.0.1:7777/overlay/` **once** in OBS. Changing presets, colors, fonts, or word animations in the Studio Panel updates OBS instantly over WebSocket with zero URL re-pasting.
 - **Word-by-Word Responsive OBS Overlay**:
-  - 4 live caption styles: **Word Pop**, **Karaoke**, **Spotlight Pill** (TikTok/CapCut style), and **Smooth Reveal**.
-  - Responsive canvas scaling across `1080p`, `720p`, `4K`, `9:16` vertical (TikTok/Shorts/Reels), and compact lower-third OBS Browser Sources.
-- **Studio Control Panel**:
-  - Start / Stop / Unload VRAM controls, live mic VU meter, latency readout, and live transcript feed.
-  - Interactive 16:9 / 9:16 / Strip live preview over Transparent, Dark Game, and Bright Scene backdrops.
-  - Built-in model presets including `large-v3-turbo` and [`Dafisns/whisper-turbo-multilingual-cf-ct2`](https://huggingface.co/Dafisns/whisper-turbo-multilingual-cf-ct2) (Indonesian + Indonesian-accented English).
-  - Dockable inside OBS via **Docks → Custom Browser Docks**.
+  - 4 live styles (**Word Pop**, **Karaoke**, **Spotlight Pill**, **Smooth Reveal**) + 4 one-click presets (**Gaming Pop**, **TikTok Pill**, **Clean Podcast**, **No-Box Outline**).
+  - Scales automatically across `1080p`, `720p`, `4K`, `9:16` vertical (TikTok/Shorts/Reels), and compact lower-third strips.
+- **Indonesian-First Local ASR**:
+  - Built-in model catalog with local cache indicators (`✓ Ready` vs download size), including `large-v3-turbo` and [`Dafisns/whisper-turbo-multilingual-cf-ct2`](https://huggingface.co/Dafisns/whisper-turbo-multilingual-cf-ct2) (Indonesian + Indonesian-accented English).
+  - Automatic CPU (`int8`) fallback when no NVIDIA CUDA GPU is present.
+  - Custom vocabulary prompt, word replacements (`gw => gue`), and whole-line / `*`-wildcard hallucination blocklist.
+- **Studio Control Panel (`ID | EN`)**:
+  - Bilingual **Bahasa Indonesia / English** UI toggle, dismissible 3-step quickstart, live mic VU meter, VRAM unload button, and **Export `.srt`** subtitles for CapCut / Premiere / YouTube.
+  - Responsive down to narrow **OBS Custom Browser Dock** widths (`Docks → Custom Browser Docks`).
 
 ## Requirements
 
-- Windows 10/11 with an NVIDIA CUDA GPU
-- [uv](https://docs.astral.sh/uv/) (auto-manages Python 3.12 + CUDA runtime libraries)
-- Node.js + [pnpm](https://pnpm.io/)
+- Windows 10/11 (NVIDIA CUDA GPU recommended; auto-falls back to CPU `int8`)
+- [uv](https://docs.astral.sh/uv/) (`winget install astral-sh.uv`)
+- Node.js + [pnpm](https://pnpm.io/) (only needed on first run to build the web UI)
 
 ## Quick Start
 
-```powershell
-# 1. Install backend & web dependencies (first time only)
-cd server; uv sync
-cd ..\web; pnpm install; pnpm build
-cd ..
+Double-click **`LayarKata.bat`** in the project folder!
 
-# 2. Launch LayarKata (starts server + opens Studio Panel)
+Or from PowerShell (with live terminal logs):
+
+```powershell
 .\scripts\start.ps1
-```
-
-If PowerShell blocks local scripts:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\start.ps1
 ```
 
 ## Adding to OBS
 
 1. Open the Studio Panel at `http://127.0.0.1:7777/panel/`.
-2. Pick your microphone and model in **Audio & Model**, and style your captions in **Overlay Style**.
-3. Click **Copy URL** (e.g. `http://127.0.0.1:7777/overlay/?style=pill`).
+2. Pick your microphone and model in **Audio & Model**.
+3. Click **Copy URL** (`http://127.0.0.1:7777/overlay/`).
 4. In OBS: **Sources → + → Browser** → paste the URL, set Width `1920`, Height `1080` (or `1080 × 1920` for vertical). The background is transparent automatically.
-5. Use **Send Test** in the panel to preview styling in OBS without talking.
+5. Pick a preset or tweak any slider in **Overlay Style** — OBS updates live!
 
-## Overlay URL Parameters
-
-All optional (or configure visually via the Studio Panel):
-
-`style` (`pop` | `karaoke` | `pill` | `typewriter`), `accent` (active-word hex without `#`), `speed` (`fast` | `normal` | `smooth`), `size` (base px at 1920×1080, scales responsively), `font`, `weight`, `color` (hex without `#`), `draft`, `bg` (opacity `0..1`), `bgcolor`, `stroke` (px), `lines`, `hold` (seconds before fade-out, `0` = stay), `width` (`%`), `margin` (base px, scales responsively), `pos` (`bottom` | `top`), `align` (`left` | `center` | `right`), `partial` (`1` | `0`), `upper` (`0` | `1`).
-
-## Tuning & Transcripts
-
-- Edit settings in the Studio Panel or directly in `server/config.yaml`.
-- **Lower GPU load while gaming**: switch model to `medium` or `small`, or increase `asr.step_seconds` (default `0.7`).
-- **Transcripts**: saved automatically to `server/transcripts/`.
+> Optional per-source overrides: you can still append query parameters to override specific settings on a second OBS Browser Source (`?style=pill&accent=38bdf8&lines=1&pos=top`).
 
 ## Development & Tests
 

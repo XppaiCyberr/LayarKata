@@ -54,6 +54,26 @@ DEFAULTS: dict[str, Any] = {
         "replacements": {},
     },
     "transcripts": {"enabled": True, "dir": "transcripts"},
+    "overlay": {
+        "style": "pop",
+        "accent": "#facc15",
+        "speed": "normal",
+        "size": 44,
+        "font": "",
+        "weight": "700",
+        "color": "#ffffff",
+        "bgcolor": "#000000",
+        "bg": 0.55,
+        "stroke": 0,
+        "lines": 2,
+        "hold": 6,
+        "width": 80,
+        "margin": 48,
+        "pos": "bottom",
+        "align": "center",
+        "partial": True,
+        "upper": False,
+    },
 }
 
 REPLACE_DICT_KEYS = {"replacements"}
