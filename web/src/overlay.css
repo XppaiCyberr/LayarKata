@@ -1,0 +1,211 @@
+/* Responsive, word-by-word realtime caption overlay for OBS Browser Source.
+   Base sizes are authored for a 1920x1080 canvas and scale proportionally to any
+   OBS Browser Source resolution (720p, 1080p, 4K, 9:16 vertical, or lower-third strip). */
+:root {
+  color-scheme: dark;
+  --size-num: 44;
+  --margin-num: 48;
+  --size: clamp(16px, calc(var(--size-num) * 100vw / 1920), calc(var(--size-num) * 2.2px));
+  --margin: clamp(8px, calc(var(--margin-num) * 100vh / 1080), calc(var(--margin-num) * 2px));
+  --font: "Segoe UI", "Inter", "Noto Sans", sans-serif;
+  --weight: 700;
+  --color: #ffffff;
+  --draft: rgba(255, 255, 255, 0.62);
+  --accent: #facc15;
+  --accent-ink: #0a0c10;
+  --bg: rgba(0, 0, 0, 0.55);
+  --stroke: 0px;
+  --stroke-color: #000000;
+  --shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+  --lines: 2;
+  --width: 80%;
+  --align: center;
+  --line-height: 1.38;
+}
+
+/* Portrait / vertical sources (e.g. 1080x1920 TikTok, Shorts, Reels): scale relative to 1080px width. */
+@media (max-aspect-ratio: 1 / 1) {
+  :root {
+    --size: clamp(18px, calc(var(--size-num) * 100vw / 1080), calc(var(--size-num) * 2.2px));
+    --margin: clamp(16px, calc(var(--margin-num) * 100vh / 1920), calc(var(--margin-num) * 2.5px));
+  }
+  .captions {
+    width: min(max(var(--width), 88%), calc(100vw - 24px));
+  }
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+.captions {
+  position: fixed;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  bottom: var(--margin);
+  width: min(var(--width), calc(100vw - 24px));
+  font-family: var(--font);
+  font-size: var(--size);
+  font-weight: var(--weight);
+  line-height: var(--line-height);
+  text-align: var(--align);
+  color: var(--color);
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+.captions.top {
+  bottom: auto;
+  top: var(--margin);
+}
+
+.captions.hidden {
+  opacity: 0;
+}
+
+.captions.upper .line {
+  text-transform: uppercase;
+}
+
+/* Anchor newest words at the bottom and clip excess wrapped lines cleanly. */
+.lines {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.2em;
+  max-height: calc(var(--lines) * var(--line-height) * 1em + (var(--lines) - 1) * 0.2em + 0.28em);
+  overflow: hidden;
+  padding: 0.14em 0;
+}
+
+.line {
+  margin: 0;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+.line-bg {
+  background: var(--bg);
+  padding: 0.08em 0.36em;
+  border-radius: 0.2em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  text-shadow: var(--shadow);
+  -webkit-text-stroke: var(--stroke) var(--stroke-color);
+  paint-order: stroke fill;
+}
+
+/* Individual word token */
+.w {
+  display: inline-block;
+  transform-origin: 50% 80%;
+  transition:
+    color 160ms ease,
+    background-color 160ms ease,
+    transform 180ms cubic-bezier(0.22, 1.28, 0.36, 1),
+    text-shadow 160ms ease,
+    opacity 160ms ease;
+}
+
+.w.draft {
+  color: var(--draft);
+}
+
+/* ---------------------------------------------------------------- Style 1: Word Pop (default) */
+.style-pop .w.enter {
+  animation: word-pop 220ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+.style-pop .w.active {
+  color: var(--accent);
+  transform: scale(1.04);
+}
+
+/* ---------------------------------------------------------------- Style 2: Karaoke Highlight */
+.style-karaoke .w.enter {
+  animation: word-rise 200ms cubic-bezier(0.2, 1.2, 0.35, 1) both;
+}
+.style-karaoke .w.active {
+  color: var(--accent);
+  transform: scale(1.09) translateY(-0.04em);
+  text-shadow:
+    0 0 0.38em color-mix(in srgb, var(--accent) 55%, transparent),
+    var(--shadow);
+}
+
+/* ---------------------------------------------------------------- Style 3: Spotlight Pill */
+.style-pill .w {
+  padding: 0.01em 0.16em;
+  margin: 0 -0.04em;
+  border-radius: 0.18em;
+}
+.style-pill .w.enter {
+  animation: word-pop 210ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+.style-pill .w.active {
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  text-shadow: none;
+  -webkit-text-stroke: 0;
+  transform: scale(1.05);
+}
+
+/* ---------------------------------------------------------------- Style 4: Smooth Reveal / Typewriter */
+.style-typewriter .w.enter {
+  animation: word-glide 180ms ease-out both;
+}
+.style-typewriter .w.active {
+  color: var(--color);
+}
+
+@keyframes word-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(0.22em) scale(0.76);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-0.03em) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes word-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(0.18em) scale(0.88);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes word-glide {
+  0% {
+    opacity: 0;
+    transform: translateX(-0.14em);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .w.enter {
+    animation: none !important;
+  }
+  .w,
+  .captions {
+    transition: none !important;
+  }
+}

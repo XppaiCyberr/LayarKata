@@ -1,0 +1,9 @@
+server/.venv/
+server/transcripts/
+server/samples/
+server/**/__pycache__/
+server/.pytest_cache/
+web/node_modules/
+web/dist/
+*.pyc
+.DS_Store

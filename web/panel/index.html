@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LayarKata · Studio Panel</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="3" />
+            <path d="M7 13h4" />
+            <path d="M13 13h4" />
+            <path d="M7 16h10" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>LayarKata</h1>
+          <span class="sub">Indonesian · Local GPU</span>
+        </div>
+        <span id="state-pill" class="pill stopped">
+          <span class="dot"></span>
+          <span id="state-text">Stopped</span>
+        </span>
+      </div>
+
+      <div class="telemetry">
+        <div class="vu-wrap" title="Microphone input level">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" y1="19" x2="12" y2="22" />
+          </svg>
+          <div class="vu-meta">
+            <div class="vu-head">
+              <span id="device" class="truncate">No mic active</span>
+              <span id="proc" class="mono muted">–</span>
+            </div>
+            <div class="meter"><div id="level"></div></div>
+          </div>
+        </div>
+
+        <div class="meta-chips">
+          <span class="chip" id="model-chip">–</span>
+          <span class="chip" id="vram-chip" title="GPU model residency">VRAM: idle</span>
+          <span class="chip conn" id="conn-chip">
+            <span class="conn-dot"></span>
+            <span id="conn">connecting</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="toggle" class="btn btn-start" type="button">
+          <span class="btn-icon" id="toggle-icon"></span>
+          <span id="toggle-label">Start</span>
+        </button>
+        <button id="unload" class="btn btn-ghost" type="button" title="Stop and release model from GPU VRAM" hidden>
+          Unload VRAM
+        </button>
+      </div>
+    </header>
+
+    <div id="error-banner" class="banner error" hidden>
+      <span id="error"></span>
+      <button id="error-close" class="icon-btn" type="button" aria-label="Dismiss">&times;</button>
+    </div>
+
+    <div class="workspace">
+      <!-- Left primary column: Live preview + transcript -->
+      <div class="stage-col">
+        <section class="panel preview-panel">
+          <div class="panel-head">
+            <div class="panel-title">
+              <h2>OBS Overlay Preview</h2>
+              <span id="preview-res" class="hint">1920 × 1080 · Responsive</span>
+            </div>
+            <div class="preview-controls">
+              <div class="segmented sm" id="aspect-mode" role="group" aria-label="Preview canvas size">
+                <button type="button" data-aspect="landscape" class="active">16:9</button>
+                <button type="button" data-aspect="portrait">9:16</button>
+                <button type="button" data-aspect="strip">Strip</button>
+              </div>
+              <div class="segmented sm" id="bg-mode" role="group" aria-label="Preview backdrop">
+                <button type="button" data-bg="checker" class="active">Transparent</button>
+                <button type="button" data-bg="dark">Dark Game</button>
+                <button type="button" data-bg="light">Bright Scene</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="preview-stage">
+            <div class="preview checker landscape" id="preview-wrap">
+              <iframe id="preview" title="OBS caption overlay preview"></iframe>
+            </div>
+          </div>
+
+          <div class="url-bar">
+            <label class="sr-only" for="ov-url">OBS Browser Source URL</label>
+            <input id="ov-url" class="mono" readonly />
+            <button id="copy" class="btn btn-secondary" type="button">Copy URL</button>
+            <a id="open-ov" class="btn btn-ghost" target="_blank" rel="noopener">Open ↗</a>
+          </div>
+
+          <div class="quick-bar">
+            <input id="test-input" type="text" placeholder="Type sample Indonesian text to preview in OBS…" />
+            <button id="test" class="btn btn-secondary" type="button">Send Test</button>
+            <button id="clear" class="btn btn-ghost" type="button">Clear Overlay</button>
+          </div>
+        </section>
+
+        <section class="panel log-panel">
+          <div class="panel-head">
+            <div class="panel-title">
+              <h2>Live Transcript</h2>
+              <span id="line-count" class="hint">0 lines</span>
+            </div>
+            <div class="row">
+              <button id="copy-log" class="btn btn-ghost sm" type="button">Copy All</button>
+              <button id="clear-log" class="btn btn-ghost sm" type="button">Clear Log</button>
+            </div>
+          </div>
+          <div id="log" class="log">
+            <div class="empty" id="log-empty">
+              Press <strong>Start</strong> and speak in Indonesian — live captions will appear here and in OBS.
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right inspector column: Tabbed controls -->
+      <aside class="inspector">
+        <nav class="tabs" role="tablist">
+          <button type="button" class="tab active" data-tab="style" role="tab" aria-selected="true">Overlay Style</button>
+          <button type="button" class="tab" data-tab="engine" role="tab" aria-selected="false">
+            Audio &amp; Model <span class="dirty-dot" id="dirty-engine" hidden></span>
+          </button>
+          <button type="button" class="tab" data-tab="filters" role="tab" aria-selected="false">
+            ID Filters <span class="dirty-dot" id="dirty-filters" hidden></span>
+          </button>
+        </nav>
+
+        <!-- Tab 1: Overlay Style -->
+        <div class="tab-body active" data-panel="style" id="ov-form">
+          <div class="group">
+            <div class="group-head">
+              <h3>Word Display Style</h3>
+              <button id="reset-style" class="link-btn" type="button">Reset defaults</button>
+            </div>
+
+            <div class="style-grid" data-seg="style" role="group" aria-label="Word animation style">
+              <button type="button" class="style-card active" data-v="pop">
+                <strong>Word Pop</strong>
+                <small>Snappy per-word bounce</small>
+              </button>
+              <button type="button" class="style-card" data-v="karaoke">
+                <strong>Karaoke</strong>
+                <small>Glowing active word</small>
+              </button>
+              <button type="button" class="style-card" data-v="pill">
+                <strong>Spotlight Pill</strong>
+                <small>Active word highlight box</small>
+              </button>
+              <button type="button" class="style-card" data-v="typewriter">
+                <strong>Smooth Reveal</strong>
+                <small>Clean minimal glide</small>
+              </button>
+            </div>
+            <input data-k="style" type="hidden" value="pop" />
+
+            <div class="grid2">
+              <label class="field">
+                <span>Highlight color</span>
+                <div class="color-wrap">
+                  <input data-k="accent" type="color" value="#facc15" />
+                  <span class="mono muted" data-val="accent">#facc15</span>
+                </div>
+              </label>
+              <div class="field">
+                <span>Word pacing</span>
+                <div class="segmented" data-seg="speed">
+                  <button type="button" data-v="fast">Fast</button>
+                  <button type="button" data-v="normal" class="active">Normal</button>
+                  <button type="button" data-v="smooth">Smooth</button>
+                </div>
+                <input data-k="speed" type="hidden" value="normal" />
+              </div>
+            </div>
+
+            <div class="swatches" id="accent-swatches" aria-label="Quick highlight colors">
+              <button type="button" data-swatch="#facc15" style="--sw: #facc15" title="Yellow"></button>
+              <button type="button" data-swatch="#38bdf8" style="--sw: #38bdf8" title="Cyan"></button>
+              <button type="button" data-swatch="#4ade80" style="--sw: #4ade80" title="Emerald"></button>
+              <button type="button" data-swatch="#f472b6" style="--sw: #f472b6" title="Pink"></button>
+              <button type="button" data-swatch="#fb923c" style="--sw: #fb923c" title="Orange"></button>
+              <button type="button" data-swatch="#a78bfa" style="--sw: #a78bfa" title="Violet"></button>
+              <button type="button" data-swatch="#ffffff" style="--sw: #ffffff" title="White"></button>
+            </div>
+          </div>
+
+          <div class="group">
+            <h3>Typography</h3>
+
+            <div class="range-field">
+              <div class="field-top">
+                <label for="ov-size">Font size</label>
+                <span class="val mono" data-val="size">44px</span>
+              </div>
+              <input id="ov-size" data-k="size" type="range" min="20" max="96" step="2" value="44" />
+            </div>
+
+            <div class="grid2">
+              <label class="field">
+                <span>Font family</span>
+                <input data-k="font" type="text" placeholder="Segoe UI" />
+              </label>
+              <label class="field">
+                <span>Weight</span>
+                <select data-k="weight">
+                  <option value="500">Medium (500)</option>
+                  <option value="600">Semibold (600)</option>
+                  <option value="700" selected>Bold (700)</option>
+                  <option value="800">Extra Bold (800)</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="grid2">
+              <label class="field">
+                <span>Text color</span>
+                <div class="color-wrap">
+                  <input data-k="color" type="color" value="#ffffff" />
+                  <span class="mono muted" data-val="color">#ffffff</span>
+                </div>
+              </label>
+              <label class="field">
+                <span>Backdrop color</span>
+                <div class="color-wrap">
+                  <input data-k="bgcolor" type="color" value="#000000" />
+                  <span class="mono muted" data-val="bgcolor">#000000</span>
+                </div>
+              </label>
+            </div>
+
+            <div class="range-field">
+              <div class="field-top">
+                <label for="ov-bg">Backdrop opacity</label>
+                <span class="val mono" data-val="bg">55%</span>
+              </div>
+              <input id="ov-bg" data-k="bg" type="range" min="0" max="1" step="0.05" value="0.55" />
+            </div>
+
+            <div class="range-field">
+              <div class="field-top">
+                <label for="ov-stroke">Text outline</label>
+                <span class="val mono" data-val="stroke">0px</span>
+              </div>
+              <input id="ov-stroke" data-k="stroke" type="range" min="0" max="6" step="0.5" value="0" />
+            </div>
+          </div>
+
+          <div class="group">
+            <h3>Layout &amp; Behavior</h3>
+
+            <div class="field">
+              <span>Max visible lines</span>
+              <div class="segmented" data-seg="lines">
+                <button type="button" data-v="1">1</button>
+                <button type="button" data-v="2" class="active">2</button>
+                <button type="button" data-v="3">3</button>
+                <button type="button" data-v="4">4</button>
+              </div>
+              <input data-k="lines" type="hidden" value="2" />
+            </div>
+
+            <div class="grid2">
+              <div class="field">
+                <span>Position</span>
+                <div class="segmented" data-seg="pos">
+                  <button type="button" data-v="bottom" class="active">Bottom</button>
+                  <button type="button" data-v="top">Top</button>
+                </div>
+                <input data-k="pos" type="hidden" value="bottom" />
+              </div>
+              <div class="field">
+                <span>Alignment</span>
+                <div class="segmented" data-seg="align">
+                  <button type="button" data-v="left">Left</button>
+                  <button type="button" data-v="center" class="active">Center</button>
+                  <button type="button" data-v="right">Right</button>
+                </div>
+                <input data-k="align" type="hidden" value="center" />
+              </div>
+            </div>
+
+            <div class="range-field">
+              <div class="field-top">
+                <label for="ov-hold">Fade out after pause</label>
+                <span class="val mono" data-val="hold">6s</span>
+              </div>
+              <input id="ov-hold" data-k="hold" type="range" min="0" max="20" step="1" value="6" />
+            </div>
+
+            <div class="range-field">
+              <div class="field-top">
+                <label for="ov-width">Caption box width</label>
+                <span class="val mono" data-val="width">80%</span>
+              </div>
+              <input id="ov-width" data-k="width" type="range" min="40" max="100" step="5" value="80" />
+            </div>
+
+            <div class="range-field">
+              <div class="field-top">
+                <label for="ov-margin">Edge margin</label>
+                <span class="val mono" data-val="margin">48px</span>
+              </div>
+              <input id="ov-margin" data-k="margin" type="range" min="0" max="200" step="4" value="48" />
+            </div>
+
+            <div class="switches">
+              <label class="switch">
+                <span>
+                  <strong>Show live draft</strong>
+                  <small>Display gray unconfirmed words as you speak</small>
+                </span>
+                <input type="checkbox" data-check="partial" checked />
+                <input data-k="partial" type="hidden" value="1" />
+              </label>
+              <label class="switch">
+                <span>
+                  <strong>Uppercase</strong>
+                  <small>Render all captions in ALL CAPS</small>
+                </span>
+                <input type="checkbox" data-check="upper" />
+                <input data-k="upper" type="hidden" value="0" />
+              </label>
+            </div>
+          </div>
+
+          <p class="obs-tip">
+            In OBS: <strong>Sources → + → Browser</strong>, paste the URL above, set <strong>1920 × 1080</strong>.
+            You can also dock this panel inside OBS via <strong>Docks → Custom Browser Docks</strong>.
+          </p>
+        </div>
+
+        <!-- Tab 2: Audio & Model -->
+        <form class="tab-body" data-panel="engine" id="engine-form">
+          <div class="group">
+            <div class="group-head">
+              <h3>Audio Input</h3>
+              <button id="refresh-devices" class="link-btn" type="button">Refresh mics</button>
+            </div>
+            <label class="field">
+              <span>Microphone</span>
+              <select id="f-device"></select>
+            </label>
+          </div>
+
+          <div class="group">
+            <h3>Speech Model (Indonesian)</h3>
+            <label class="field">
+              <span>Whisper model</span>
+              <select id="f-model">
+                <option value="large-v3-turbo">large-v3-turbo · Best balance (~1.5–2 GB VRAM)</option>
+                <option value="Dafisns/whisper-turbo-multilingual-cf-ct2">whisper-turbo-multilingual-cf-ct2 · ID + ID-accent EN fine-tune</option>
+                <option value="large-v3">large-v3 · Highest accuracy, slower (~3 GB VRAM)</option>
+                <option value="medium">medium · Lighter GPU load (~1.2 GB VRAM)</option>
+                <option value="small">small · Fastest, gaming-friendly (~0.6 GB VRAM)</option>
+              </select>
+            </label>
+
+            <div class="grid2">
+              <label class="field">
+                <span>Pause to end line (s)</span>
+                <input id="f-silence" type="number" step="0.1" min="0.3" max="3" />
+              </label>
+              <label class="field">
+                <span>Step interval (s)</span>
+                <input id="f-step" type="number" step="0.1" min="0.3" max="2" />
+              </label>
+              <label class="field">
+                <span>Max line length (s)</span>
+                <input id="f-maxutt" type="number" step="1" min="5" max="28" />
+              </label>
+              <label class="field">
+                <span>VAD sensitivity (0–1)</span>
+                <input id="f-vad" type="number" step="0.05" min="0.1" max="0.95" />
+              </label>
+              <label class="field">
+                <span>Live beam size</span>
+                <input id="f-beam" type="number" step="1" min="1" max="5" />
+              </label>
+              <label class="field">
+                <span>Final beam size</span>
+                <input id="f-fbeam" type="number" step="1" min="1" max="10" />
+              </label>
+            </div>
+          </div>
+
+          <div class="form-footer">
+            <button class="btn btn-primary full" type="submit" id="save-engine">Save &amp; Apply</button>
+          </div>
+        </form>
+
+        <!-- Tab 3: Indonesian Filters -->
+        <form class="tab-body" data-panel="filters" id="filters-form">
+          <div class="group">
+            <h3>Vocabulary &amp; Spelling</h3>
+            <label class="field">
+              <span>Vocabulary prompt</span>
+              <small>Names, slang, game terms — biases Whisper spelling (leave blank for general Indonesian)</small>
+              <textarea id="f-prompt" rows="3" placeholder="Nama kamu, istilah game, bahasa gaul..."></textarea>
+            </label>
+            <label class="field">
+              <span>Word replacements</span>
+              <small>One per line using <code>from =&gt; to</code></small>
+              <textarea id="f-repl" rows="4" placeholder="gw => gue&#10;gak => nggak"></textarea>
+            </label>
+          </div>
+
+          <div class="group">
+            <h3>Hallucination Filter</h3>
+            <label class="field">
+              <span>Blocklist</span>
+              <small>One phrase per line. Plain lines match whole captions only; use <code>*</code> for partial match (e.g. <code>subtitle by*</code>).</small>
+              <textarea id="f-block" rows="8"></textarea>
+            </label>
+          </div>
+
+          <div class="form-footer">
+            <button class="btn btn-primary full" type="submit" id="save-filters">Save &amp; Apply</button>
+          </div>
+        </form>
+      </aside>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="../src/panel.ts"></script>
+  </body>
+</html>

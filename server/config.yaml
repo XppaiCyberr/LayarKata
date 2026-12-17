@@ -1,0 +1,40 @@
+server:
+  host: 127.0.0.1
+  port: 7777
+autostart: true
+audio:
+  device: null
+asr:
+  model: large-v3-turbo
+  device: cuda
+  compute_type: int8_float16
+  language: id
+  beam_size: 1
+  final_beam_size: 5
+  initial_prompt: ''
+  use_context: true
+  step_seconds: 0.7
+  finalize_silence: 0.7
+  max_utterance: 15
+  vad_threshold: 0.5
+  no_speech_threshold: 0.6
+filters:
+  blocklist:
+  - terima kasih telah menonton
+  - terima kasih sudah menonton
+  - terima kasih atas perhatiannya
+  - terima kasih
+  - sampai jumpa di video berikutnya
+  - sampai jumpa di video selanjutnya
+  - jangan lupa like dan subscribe
+  - jangan lupa subscribe
+  - subtitle by*
+  - subtitles by*
+  - terjemahan oleh*
+  - diterjemahkan oleh*
+  - '*amara.org*'
+  - thank you for watching
+  replacements: {}
+transcripts:
+  enabled: true
+  dir: transcripts
